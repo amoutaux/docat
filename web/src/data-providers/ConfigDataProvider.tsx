@@ -1,10 +1,9 @@
-/* eslint-disable @typescript-eslint/no-explicit-any, @typescript-eslint/no-unsafe-return */
+/* eslint-disable @typescript-eslint/no-explicit-any */
 /*
-  We need any, because we don't know the type of the children,
-  and we need the return those children again which is an "unsafe return"
+  We need any, because we don't know the type of the children
 */
 
-import { createContext, useContext, useEffect, useState } from 'react'
+import { createContext, use, useEffect, useState, JSX } from 'react'
 
 export interface Config {
   headerHTML?: string
@@ -32,7 +31,7 @@ export const ConfigDataProvider = ({ children }: any): JSX.Element => {
     })()
   }, [])
 
-  return <Context.Provider value={config}>{children}</Context.Provider>
+  return <Context value={config}>{children}</Context>
 }
 
-export const useConfig = (): Config => useContext(Context)
+export const useConfig = (): Config => use(Context)

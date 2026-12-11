@@ -1,9 +1,10 @@
+import React from 'react';
 import { Link } from 'react-router-dom'
 import { type Project as ProjectType } from '../models/ProjectsResponse'
 import ProjectRepository from '../repositories/ProjectRepository'
 import styles from './../style/components/Project.module.css'
 
-import { Box, Tooltip, Typography } from '@mui/material'
+import { Box, Tooltip } from '@mui/material'
 import FavoriteStar from './FavoriteStar'
 
 interface Props {
@@ -37,7 +38,7 @@ function timeSince(date: Date) {
   return Math.floor(seconds) + " seconds";
 }
 
-export default function Project(props: Props): JSX.Element {
+export default function Project(props: Props): React.JSX.Element {
   const latestVersion = ProjectRepository.getLatestVersion(props.project.versions)
 
   return (
@@ -81,7 +82,6 @@ export default function Project(props: Props): JSX.Element {
           {props.project.versions.length === 1
             ? `${props.project.versions.length} version`
             : `${props.project.versions.length} versions`}
-            <Typography sx={{ marginLeft: 1.5 }} fontSize={'0.9em'} component={'span'} fontWeight={300}>{props.project.storage}</Typography>
         </div>
 
         <FavoriteStar

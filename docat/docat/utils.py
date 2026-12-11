@@ -5,35 +5,17 @@ docat utilities
 import hashlib
 import os
 import shutil
+from collections import defaultdict
 from datetime import datetime
 from functools import cache
 from pathlib import Path
-from zipfile import ZipFile, ZipInfo
+from zipfile import ZipFile
 
 from docat.models import Project, ProjectDetail, Projects, ProjectVersion, Stats
 
 NGINX_CONFIG_PATH = Path("/etc/nginx/locations.d")
 UPLOAD_FOLDER = "doc"
 DB_PATH = "db.json"
-
-
-def is_dir(self):
-    """Return True if this archive member is a directory."""
-    if self.filename.endswith("/"):
-        return True
-    # The ZIP format specification requires to use forward slashes
-    # as the directory separator, but in practice some ZIP files
-    # created on Windows can use backward slashes.  For compatibility
-    # with the extraction code which already handles this:
-    if os.path.altsep:
-        return self.filename.endswith((os.path.sep, os.path.altsep))
-    return False
-
-
-# Patch is_dir to allow windows zip files to be
-# extracted correctly
-# see: https://github.com/python/cpython/issues/117084
-ZipInfo.is_dir = is_dir  # type: ignore[method-assign]
 
 
 def create_symlink(source, destination):
@@ -72,13 +54,15 @@ def extract_archive(target_file, destination):
         target_file.unlink()  # remove the zip file
 
 
-def remove_docs(project: str, version: str, upload_folder_path: Path):
+def remove_docs(project: str, version: str, upload_folder_path: Path, overwrite: bool = False):
     """
     Delete documentation
 
     Args:
         project (str): name of the project
         version (str): project version
+        overwrite (bool): the version is about to be uploaded again, so keep its
+            tags and the project (with its logo) even if no other version is left
     """
     docs = upload_folder_path / project / version
     if docs.exists():
@@ -89,17 +73,17 @@ def remove_docs(project: str, version: str, upload_folder_path: Path):
         else:
             shutil.rmtree(docs)
 
+        if overwrite:
+            return
+
         # remove dead symlinks
         for link in (s for s in docs.parent.iterdir() if s.is_symlink()):
             if not link.resolve().exists():
                 link.unlink()
 
-        # remove size info
-        (upload_folder_path / project / ".size").unlink(missing_ok=True)
-
         # remove empty projects
         if not [d for d in docs.parent.iterdir() if d.is_dir()]:
-            docs.parent.rmdir()
+            shutil.rmtree(docs.parent)
             nginx_config = NGINX_CONFIG_PATH / f"{project}-doc.conf"
             if nginx_config.exists():
                 nginx_config.unlink()
@@ -172,7 +156,10 @@ def get_dir_size(path: Path) -> int:
     total = 0
     with os.scandir(path) as it:
         for entry in it:
-            if entry.is_file():
+            if entry.is_symlink():
+                # skip symlinks
+                pass
+            elif entry.is_file():
                 total += entry.stat().st_size
             elif entry.is_dir():
                 total += get_dir_size(entry.path)
@@ -186,7 +173,6 @@ def get_system_stats(upload_folder_path: Path) -> Stats:
 
     Results are cached (memoizing) by path.
     """
-
     dirs = 0
     versions = 0
     size = 0
@@ -198,7 +184,8 @@ def get_system_stats(upload_folder_path: Path) -> Stats:
                 dirs += 1
                 with os.scandir(f.path) as project:
                     for v in project:
-                        if v.is_dir() and not v.is_symlink():
+                        # check symlink first: DirEntry.is_dir() raises on symlink loops
+                        if not v.is_symlink() and v.is_dir():
                             size += get_dir_size(v.path)
                             versions += 1
 
@@ -215,11 +202,11 @@ def get_all_projects(upload_folder_path: Path, include_hidden: bool) -> Projects
     """
     projects: list[Project] = []
 
-    for project in sorted(upload_folder_path.iterdir()):
-        if not project.is_dir():
-            continue
+    with os.scandir(upload_folder_path) as it:
+        project_entries = sorted((e for e in it if e.is_dir()), key=lambda e: e.name)
 
-        details = get_project_details(upload_folder_path, project.name, include_hidden)
+    for entry in project_entries:
+        details = get_project_details(upload_folder_path, entry.name, include_hidden)
 
         if details is None:
             continue
@@ -227,25 +214,23 @@ def get_all_projects(upload_folder_path: Path, include_hidden: bool) -> Projects
         if len(details.versions) < 1:
             continue
 
-        project_name = str(project.relative_to(upload_folder_path))
-        project_has_logo = (upload_folder_path / project / "logo").exists()
+        project_has_logo = os.path.exists(os.path.join(entry.path, "logo"))
         projects.append(
             Project(
-                name=project_name,
+                name=entry.name,
                 logo=project_has_logo,
                 versions=details.versions,
-                storage=readable_size(get_dir_size(upload_folder_path / project)),
             )
         )
 
     return Projects(projects=projects)
 
 
-def get_version_timestamp(version_folder: Path) -> datetime:
+def get_version_timestamp(version_folder_entry: os.DirEntry[str]) -> datetime:
     """
     Returns the timestamp of a version
     """
-    return datetime.fromtimestamp(version_folder.stat().st_ctime)
+    return datetime.fromtimestamp(version_folder_entry.stat().st_ctime)
 
 
 def get_project_details(upload_folder_path: Path, project_name: str, include_hidden: bool) -> ProjectDetail | None:
@@ -257,29 +242,35 @@ def get_project_details(upload_folder_path: Path, project_name: str, include_hid
     if not docs_folder.exists():
         return None
 
-    tags = [x for x in docs_folder.iterdir() if x.is_dir() and x.is_symlink()]
+    versions: list[ProjectVersion] = []
+    tag_map: dict[str, list[str]] = defaultdict(list)
+    docs_real = os.path.realpath(docs_folder)
 
-    def should_include(name: str) -> bool:
-        if include_hidden:
-            return True
+    with os.scandir(docs_folder) as it:
+        entries = list(it)
 
-        return not (docs_folder / name / ".hidden").exists()
+    for entry in entries:
+        if entry.is_symlink() and entry.is_dir():
+            target = os.path.realpath(entry.path)
+            if os.path.dirname(target) == docs_real:
+                tag_map[os.path.basename(os.readlink(entry.path))].append(entry.name)
 
-    return ProjectDetail(
-        name=project_name,
-        storage=readable_size(get_dir_size(docs_folder)),
-        versions=sorted(
-            [
-                ProjectVersion(
-                    name=str(x.relative_to(docs_folder)),
-                    tags=[str(t.relative_to(docs_folder)) for t in tags if t.resolve() == x],
-                    timestamp=get_version_timestamp(x),
-                    hidden=(docs_folder / x.name / ".hidden").exists(),
-                )
-                for x in docs_folder.iterdir()
-                if x.is_dir() and not x.is_symlink() and should_include(x.name)
-            ],
-            key=lambda k: k.name,
-            reverse=True,
-        ),
-    )
+    for entry in entries:
+        if entry.is_symlink() or not entry.is_dir():
+            continue
+
+        hidden = os.path.exists(os.path.join(entry.path, ".hidden"))
+        if hidden and not include_hidden:
+            continue
+
+        versions.append(
+            ProjectVersion(
+                name=entry.name,
+                tags=tag_map.get(entry.name, []),
+                timestamp=get_version_timestamp(entry),
+                hidden=hidden,
+            )
+        )
+
+    versions.sort(key=lambda v: v.name, reverse=True)
+    return ProjectDetail(name=project_name, versions=versions)

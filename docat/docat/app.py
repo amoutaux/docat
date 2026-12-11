@@ -12,17 +12,17 @@ import logging
 import os
 import secrets
 import shutil
+import time
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Optional
 
 import magic
-from fastapi import APIRouter, Depends, FastAPI, File, Header, Response, UploadFile, status
+from fastapi import APIRouter, BackgroundTasks, Depends, FastAPI, File, Header, HTTPException, Request, Response, UploadFile, status
 from fastapi.staticfiles import StaticFiles
 from starlette.responses import JSONResponse
 from tinydb import Query, TinyDB
 
-from docat.models import ApiResponse, ClaimResponse, ProjectDetail, Projects, Stats, TokenStatus
+from docat.models import ApiResponse, ClaimResponse, EmptyStats, ProjectDetail, Projects, Stats, TokenStatus
 from docat.utils import (
     DB_PATH,
     UPLOAD_FOLDER,
@@ -40,14 +40,18 @@ from docat.utils import (
 DOCAT_STORAGE_PATH = Path(os.getenv("DOCAT_STORAGE_PATH", Path("/var/docat")))
 DOCAT_DB_PATH = DOCAT_STORAGE_PATH / DB_PATH
 DOCAT_UPLOAD_FOLDER = DOCAT_STORAGE_PATH / UPLOAD_FOLDER
+STATS_REFRESH_INTERVAL_SECONDS = 10 * 60
+
 
 logger = logging.getLogger(__name__)
 
 
 @asynccontextmanager
-async def lifespan(_: FastAPI):
+async def lifespan(app: FastAPI):
     # Create the folders if they don't exist
     DOCAT_UPLOAD_FOLDER.mkdir(parents=True, exist_ok=True)
+    app.state.server_stats = EmptyStats
+    app.state.stats_last_scheduled = None
     yield
 
 
@@ -65,14 +69,39 @@ app = FastAPI(
     redoc_url="/api/redoc",
     lifespan=lifespan,
 )
-router = APIRouter()
+
+
+def reject_dot_path_names(request: Request):
+    """
+    Project, version and tag names become directory names in the upload
+    folder, so "." or ".." would point at the project or upload folder
+    itself.
+    """
+    for name in request.path_params.values():
+        if name in (".", ".."):
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f'"{name}" is not a valid name')
+
+
+router = APIRouter(dependencies=[Depends(reject_dot_path_names)])
+
+
+# In the future this would make sense to share between workers
+def update_stats():
+    app.state.server_stats = get_system_stats(DOCAT_UPLOAD_FOLDER)
 
 
 @router.get("/api/stats", response_model=Stats, status_code=status.HTTP_200_OK)
-def get_stats():
+def get_stats(request: Request, background_tasks: BackgroundTasks):
     if not DOCAT_UPLOAD_FOLDER.exists():
-        return Projects(projects=[])
-    return get_system_stats(DOCAT_UPLOAD_FOLDER)
+        return EmptyStats
+
+    last = getattr(request.app.state, "stats_last_scheduled", None)
+    now = time.monotonic()
+    if last is None or now - last >= STATS_REFRESH_INTERVAL_SECONDS:
+        request.app.state.stats_last_scheduled = now
+        background_tasks.add_task(update_stats)
+
+    return request.app.state.server_stats
 
 
 @router.get("/api/projects", response_model=Projects, status_code=status.HTTP_200_OK)
@@ -102,7 +131,7 @@ def upload_icon(
     project: str,
     response: Response,
     file: UploadFile = File(...),
-    docat_api_key: Optional[str] = Header(None),
+    docat_api_key: str | None = Header(None),
     db: TinyDB = Depends(get_db),
 ):
     project_base_path = DOCAT_UPLOAD_FOLDER / project
@@ -146,7 +175,7 @@ def hide_version(
     project: str,
     version: str,
     response: Response,
-    docat_api_key: Optional[str] = Header(None),
+    docat_api_key: str | None = Header(None),
     db: TinyDB = Depends(get_db),
 ):
     project_base_path = DOCAT_UPLOAD_FOLDER / project
@@ -181,7 +210,7 @@ def show_version(
     project: str,
     version: str,
     response: Response,
-    docat_api_key: Optional[str] = Header(None),
+    docat_api_key: str | None = Header(None),
     db: TinyDB = Depends(get_db),
 ):
     project_base_path = DOCAT_UPLOAD_FOLDER / project
@@ -216,7 +245,7 @@ def upload(
     version: str,
     response: Response,
     file: UploadFile = File(...),
-    docat_api_key: Optional[str] = Header(None),
+    docat_api_key: str | None = Header(None),
     db: TinyDB = Depends(get_db),
 ):
     if is_forbidden_project_name(project):
@@ -229,7 +258,7 @@ def upload(
 
     project_base_path = DOCAT_UPLOAD_FOLDER / project
     base_path = project_base_path / version
-    target_file = base_path / str(file.filename)
+    target_file = base_path / Path(file.filename).name
 
     if base_path.is_symlink():
         # disallow overwriting of tags (symlinks) with new uploads
@@ -242,7 +271,7 @@ def upload(
             response.status_code = status.HTTP_401_UNAUTHORIZED
             return ApiResponse(message=token_status.reason)
 
-        remove_docs(project, version, DOCAT_UPLOAD_FOLDER)
+        remove_docs(project, version, DOCAT_UPLOAD_FOLDER, overwrite=True)
 
     # ensure directory for the uploaded doc exists
     base_path.mkdir(parents=True, exist_ok=True)
@@ -273,6 +302,10 @@ def upload(
 def tag(project: str, version: str, new_tag: str, response: Response):
     destination = DOCAT_UPLOAD_FOLDER / project / new_tag
     source = DOCAT_UPLOAD_FOLDER / project / version
+
+    if new_tag == version:
+        response.status_code = status.HTTP_409_CONFLICT
+        return ApiResponse(message=f"Tag {new_tag} cannot point to itself!")
 
     if not source.exists():
         response.status_code = status.HTTP_404_NOT_FOUND

@@ -1,24 +1,33 @@
-[tool.poetry]
+[project]
 name = "docat"
 version = "0.0.0"
 description = "Host your docs. Simple. Versioned. Fancy."
-authors = ["Felix <hi@l33t.name>", "Benj <randombenj@gmail.com>"]
-license = "MIT"
+authors = [
+    { name = "Felix", email = "hi@l33t.name" },
+    { name = "Benj", email = "randombenj@gmail.com" }
+]
+license = { text = "MIT" }
+requires-python = ">=3.12"
+dependencies = [
+    "tinydb",
+    "fastapi[all]",
+    "uvicorn",
+    "python-multipart",
+    "python-magic",
+]
 
-[tool.poetry.dependencies]
-python = "^3.10"
-tinydb = "^4.8.1"
-fastapi = {version = "^0.115.0", extras = ["all"]}
-python-multipart = "^0.0.12"
-uvicorn = "^0.30.1"
-python-magic = "^0.4.27"
+[dependency-groups]
+dev = [
+    "ruff",
+    "pytest",
+    "pytest-cov",
+    "requests",
+    "mypy",
+]
 
-[tool.poetry.dev-dependencies]
-ruff = "^0.6.9"
-pytest = "^8.3.3"
-pytest-cov = "^5.0.0"
-requests = "^2.32.3"
-mypy = "^1.11.2"
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
 
 [tool.pytest.ini_options]
 minversion = "6.0"
@@ -26,10 +35,6 @@ addopts = "--ff -ra -v"
 testpaths = [
     "tests"
 ]
-
-[build-system]
-requires = ["poetry-core>=1.0.0"]
-build-backend = "poetry.core.masonry.api"
 
 [[tool.mypy.overrides]]
 module = [
@@ -44,7 +49,7 @@ line-length = 140
 # Rule descriptions: https://docs.astral.sh/ruff/rules/
 lint.select = ["I", "E", "B", "F", "W", "N", "C4", "C90", "ARG", "PL", "RUF", "UP"]
 # TODO: Should be reduct to no global exceptions
-lint.ignore = ["B008", "N806", "PLR0911", "PLR0913"]
+lint.ignore = ["B008", "N806", "PLR0911", "PLR0913", "PLR0917"]
 
 [tool.ruff.lint.per-file-ignores]
 # Ignore for all tests (Magic value used in comparison)

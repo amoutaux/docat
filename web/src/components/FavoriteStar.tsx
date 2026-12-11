@@ -1,5 +1,6 @@
-import { Star, StarOutline } from '@mui/icons-material'
-import { useState } from 'react'
+import StarIcon from '@mui/icons-material/Star';
+import StarBorderIcon from '@mui/icons-material/StarBorder';
+import React, { useState } from 'react'
 import ProjectRepository from '../repositories/ProjectRepository'
 
 interface Props {
@@ -7,7 +8,7 @@ interface Props {
   onFavoriteChanged: () => void
 }
 
-export default function FavoriteStar(props: Props): JSX.Element {
+export default function FavoriteStar(props: Props): React.JSX.Element {
   const [isFavorite, setIsFavorite] = useState<boolean>(
     ProjectRepository.isFavorite(props.projectName)
   )
@@ -20,7 +21,7 @@ export default function FavoriteStar(props: Props): JSX.Element {
     props.onFavoriteChanged()
   }
 
-  const StarType = isFavorite ? Star : StarOutline
+  const StarType = isFavorite ? StarIcon : StarBorderIcon
 
   return (
     <StarType

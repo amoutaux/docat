@@ -2,7 +2,7 @@ from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import docat.app as docat
-from docat.utils import create_symlink, extract_archive, remove_docs
+from docat.utils import create_symlink, extract_archive, get_dir_size, remove_docs
 
 
 def test_symlink_creation():
@@ -77,6 +77,18 @@ def test_remove_version(temp_project_version):
     assert not (docs / "project").exists()
 
 
+def test_remove_version_for_overwrite_keeps_tags_and_project(temp_project_version):
+    project = "project"
+    docs = temp_project_version(project, "1.0")
+    (docs / project / "logo").write_bytes(b"icon")
+
+    remove_docs(project, "1.0", docat.DOCAT_UPLOAD_FOLDER, overwrite=True)
+
+    assert not (docs / project / "1.0").exists()
+    assert (docs / project / "latest").is_symlink()
+    assert (docs / project / "logo").exists()
+
+
 def test_remove_symlink_version(temp_project_version):
     project = "project"
     docs = temp_project_version(project, "1.0")
@@ -86,3 +98,12 @@ def test_remove_symlink_version(temp_project_version):
     remove_docs(project, "latest", docat.DOCAT_UPLOAD_FOLDER)
 
     assert not symlink_to_latest.exists()
+
+
+def test_broken_symlinks_in_projects(temp_project_version):
+    project = "project"
+    docs = temp_project_version(project, "1.0")
+
+    create_symlink(docs / project / "broken", docs / project / "latest")
+
+    get_dir_size(docs / project)

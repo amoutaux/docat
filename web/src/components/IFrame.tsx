@@ -1,5 +1,5 @@
 import React, { useRef } from 'react'
-import { uniqueId } from 'lodash'
+import { generateKey } from '../data-providers/RandomId'
 
 import styles from '../style/components/IFrame.module.css'
 interface Props {
@@ -8,9 +8,10 @@ interface Props {
   onHashChanged: (hash: string) => void
   onTitleChanged: (title: string) => void
   onNotFound: () => void
+  onFaviconChanged?: (faviconUrl: string | null) => void
 }
 
-export default function IFrame(props: Props): JSX.Element {
+export default function IFrame(props: Props): React.JSX.Element {
   const iFrameRef = useRef<HTMLIFrameElement>(null)
 
   const onIframeLoad = (): void => {
@@ -41,7 +42,7 @@ export default function IFrame(props: Props): JSX.Element {
     iFrameRef.current.contentDocument
       ?.querySelectorAll('a')
       .forEach((a: HTMLAnchorElement) => {
-        if (!a.href.startsWith(window.location.origin)) {
+        if (typeof a.href === 'string' && !a.href.startsWith(window.location.origin)) {
           a.setAttribute('target', '_blank')
           return
         }
@@ -89,6 +90,22 @@ export default function IFrame(props: Props): JSX.Element {
     const title = iFrameRef.current?.contentDocument?.title
 
     props.onPageChanged(urlPage, urlHash, title)
+
+    const favicon = extractFaviconUrl(iFrameRef.current.contentDocument)
+    props.onFaviconChanged?.(favicon)
+  }
+
+  const extractFaviconUrl = (doc: Document | null | undefined): string | null => {
+    if (doc == null) {
+      return null
+    }
+
+    const link = doc.querySelector('link[rel="icon"]') as HTMLLinkElement | null
+    if (!link?.href) {
+      return null
+    }
+
+    return link.href
   }
 
   const hashChangeEventListener = (): void => {
@@ -129,7 +146,7 @@ export default function IFrame(props: Props): JSX.Element {
   return (
     <iframe
       ref={iFrameRef}
-      key={uniqueId()}
+      key={generateKey()}
       className={styles['docs-iframe']}
       src={props.src}
       title="docs"

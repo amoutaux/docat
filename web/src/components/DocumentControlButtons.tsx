@@ -9,7 +9,7 @@ import {
   Select,
   Tooltip
 } from '@mui/material'
-import { useState } from 'react'
+import React, { useState } from 'react'
 import { Link } from 'react-router-dom'
 import type ProjectDetails from '../models/ProjectDetails'
 
@@ -19,9 +19,10 @@ interface Props {
   version: string
   versions: ProjectDetails[]
   onVersionChange: (version: string) => void
+  getShareUrl: (options: { useLatest: boolean, hideUi: boolean }) => string
 }
 
-export default function DocumentControlButtons(props: Props): JSX.Element {
+export default function DocumentControlButtons(props: Props): React.JSX.Element {
   const buttonStyle = { width: '25px', height: '25px' }
 
   const [shareModalOpen, setShareModalOpen] = useState<boolean>(false)
@@ -30,25 +31,6 @@ export default function DocumentControlButtons(props: Props): JSX.Element {
 
   // Cannot copy when page is served over HTTP
   const canCopy = navigator.clipboard !== undefined
-
-  const getShareUrl = (): string => {
-    // adapt the current URL so we can leave Docs.tsx's state as refs
-    // (which means if the page was passed down as a prop it wouldn't update correctly)
-
-    let url = window.location.href
-
-    if (shareModalUseLatest) {
-      url = url.replace(props.version, 'latest')
-    }
-
-    if (shareModalHideUi) {
-      const urlObject = new URL(url)
-      urlObject.search = 'hide-ui'
-      url = urlObject.toString()
-    }
-
-    return url
-  }
 
   return (
     <div className={styles.controls}>
@@ -111,15 +93,17 @@ export default function DocumentControlButtons(props: Props): JSX.Element {
       >
         <div className={styles['share-modal']}>
           <div className={styles['share-modal-link-container']}>
-            <p className={styles['share-modal-link']}>{getShareUrl()}</p>
+            <p className={styles['share-modal-link']}>{props.getShareUrl({ useLatest: shareModalUseLatest, hideUi: shareModalHideUi })}</p>
             {canCopy && (
               <div className={styles['share-modal-copy-container']}>
                 <button
                   className={styles['share-modal-copy']}
-                  onClick={() => {
-                    void (async () => {
-                      await navigator.clipboard.writeText(getShareUrl())
-                    })()
+                  onClick={async () => {
+                    const url = props.getShareUrl({
+                      useLatest: shareModalUseLatest,
+                      hideUi: shareModalHideUi
+                    });
+                    await navigator.clipboard.writeText(url);
                   }}
                 >
                   Copy

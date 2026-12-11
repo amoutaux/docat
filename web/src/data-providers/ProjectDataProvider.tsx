@@ -1,10 +1,9 @@
-/* eslint-disable @typescript-eslint/no-explicit-any, @typescript-eslint/no-unsafe-return, @typescript-eslint/no-unsafe-assignment */
+/* eslint-disable @typescript-eslint/no-explicit-any */
 /*
-  We need any, because we don't know the type of the children,
-  and we need the return those children again which is an "unsafe return"
+  We need any, because we don't know the type of the children
 */
 
-import React, { createContext, useContext, useEffect, useState } from 'react'
+import { createContext, use, useEffect, useState, JSX } from 'react'
 import { type Project } from '../models/ProjectsResponse'
 import type ProjectsResponse from '../models/ProjectsResponse'
 import { useMessageBanner } from './MessageBannerProvider'
@@ -78,7 +77,7 @@ export function ProjectDataProvider({ children }: any): JSX.Element {
     loadData()
   }, [])
 
-  return <Context.Provider value={state}>{children}</Context.Provider>
+  return <Context value={state}>{children}</Context>
 }
 
-export const useProjects = (): ProjectState => useContext(Context)
+export const useProjects = (): ProjectState => use(Context)

@@ -1,5 +1,5 @@
 import { TextField } from '@mui/material'
-import React, { useState } from 'react'
+import { useEffect, useState, JSX } from 'react'
 import DataSelect from '../components/DataSelect'
 import PageLayout from '../components/PageLayout'
 import StyledForm from '../components/StyledForm'
@@ -16,7 +16,9 @@ export default function Claim(): JSX.Element {
 
   const [projectMissing, setProjectMissing] = useState<boolean | null>(null)
 
-  document.title = 'Claim Token | docat'
+  useEffect(() => {
+     document.title = 'Claim Token | docat'
+  }, []);
 
   const claim = async (): Promise<void> => {
     if (project == null || project === '' || project === 'none') {
@@ -81,8 +83,10 @@ export default function Claim(): JSX.Element {
           <TextField
             fullWidth
             label="Token"
-            inputProps={{
-              readOnly: true
+            slotProps={{
+              input: {
+                readOnly: true,
+              },
             }}
             value={token}
           >
@@ -95,12 +99,12 @@ export default function Claim(): JSX.Element {
         <button
           type="submit"
           disabled={token !== ''}
-          onClick={() => {
-            ;(async () => {
-              await claim()
-            })().catch((e) => {
-              console.error(e)
-            })
+          onClick={async () => {
+            try {
+              await claim();
+            } catch (e) {
+              console.error(e);
+            }
           }}
         >
           Claim

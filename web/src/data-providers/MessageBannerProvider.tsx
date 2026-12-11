@@ -1,10 +1,9 @@
-/* eslint-disable @typescript-eslint/no-explicit-any, @typescript-eslint/no-unsafe-return, @typescript-eslint/no-unsafe-assignment */
+/* eslint-disable @typescript-eslint/no-explicit-any */
 /*
-  We need any, because we don't know the type of the children,
-  and we need the return those children again which is an "unsafe return"
+  We need any, because we don't know the type of the children
 */
 
-import React, { useState, useCallback, useContext } from 'react'
+import React, { useState, useCallback, use, JSX } from 'react'
 import Banner from '../components/InfoBanner'
 
 export interface Message {
@@ -29,7 +28,7 @@ export const Context = React.createContext<MessageBannerState>({
 
 export function MessageBannerProvider({ children }: any): JSX.Element {
   // We need to store the last timeout, so we can clear when a new message is shown
-  const [lastTimeout, setLastTimeout] = useState<NodeJS.Timeout>()
+  const [lastTimeout, setLastTimeout] = useState<ReturnType<typeof setTimeout>>()
   const [message, setMessage] = useState<Message>({
     content: undefined,
     type: 'success',
@@ -73,11 +72,11 @@ export function MessageBannerProvider({ children }: any): JSX.Element {
   }, [])
 
   return (
-    <Context.Provider value={{ showMessage, clearMessages }}>
+    <Context value={{ showMessage, clearMessages }}>
       <Banner message={message} />
       {children}
-    </Context.Provider>
+    </Context>
   )
 }
 
-export const useMessageBanner = (): MessageBannerState => useContext(Context)
+export const useMessageBanner = (): MessageBannerState => use(Context)
